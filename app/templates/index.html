@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CodeGuardian Quality Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --border: #334155;
+            --text: #f8fafc;
+            --text-muted: #94a3b8;
+            --pass: #10b981;
+            --review: #f59e0b;
+            --fail: #ef4444;
+            --accent: #3b82f6;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); padding: 24px; line-height: 1.5; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
+        h1 { font-size: 1.5rem; font-weight: 700; color: #fff; }
+        .subtitle { color: var(--text-muted); font-size: 0.875rem; margin-top: 4px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+        .card-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 16px; display: flex; justify-content: space-between; }
+        label { display: block; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 6px; }
+        textarea, input, select { width: 100%; background: #0b1120; border: 1px solid var(--border); border-radius: 6px; padding: 10px; color: #fff; font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; margin-bottom: 14px; }
+        textarea { resize: vertical; min-height: 120px; }
+        .btn-group { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+        button { background: var(--accent); color: white; border: none; border-radius: 6px; padding: 10px 16px; font-weight: 600; cursor: pointer; transition: opacity 0.2s; font-size: 0.875rem; }
+        button:hover { opacity: 0.9; }
+        button.preset { background: #334155; font-size: 0.75rem; padding: 6px 12px; }
+        .badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-weight: 700; font-size: 0.85rem; }
+        .badge-PASS { background: rgba(16, 185, 129, 0.2); color: var(--pass); border: 1px solid var(--pass); }
+        .badge-REVIEW { background: rgba(245, 158, 11, 0.2); color: var(--review); border: 1px solid var(--review); }
+        .badge-FAIL { background: rgba(239, 68, 68, 0.2); color: var(--fail); border: 1px solid var(--fail); }
+        .metrics-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+        .metric-box { background: #0b1120; border: 1px solid var(--border); border-radius: 6px; padding: 12px; text-align: center; }
+        .metric-val { font-size: 1.25rem; font-weight: 700; color: #38bdf8; }
+        .metric-lbl { font-size: 0.75rem; color: var(--text-muted); }
+        .finding-item { background: #0b1120; border-left: 4px solid var(--border); padding: 12px; border-radius: 4px; margin-bottom: 10px; font-size: 0.85rem; }
+        .finding-ERROR { border-left-color: var(--fail); }
+        .finding-WARNING { border-left-color: var(--review); }
+        .finding-INFO { border-left-color: var(--accent); }
+        .finding-header { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 4px; }
+        .suggestion { color: #38bdf8; margin-top: 4px; font-size: 0.8rem; font-style: italic; }
+        .remediation-box { background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 6px; padding: 12px; margin-top: 14px; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div>
+                <h1>CodeGuardian: Quality Governance Gate</h1>
+                <div class="subtitle">AI-Driven CI/CD Gate for Large-Scale Repositories (IEEE Phase I PoC)</div>
+            </div>
+            <div id="top-badge">
+                <span class="badge badge-PASS">ONLINE</span>
+            </div>
+        </header>
+
+        <div class="grid">
+            <!-- Left: Simulation Panel -->
+            <div class="card">
+                <div class="card-title">
+                    <span>CI/CD Pull Request Simulator</span>
+                </div>
+
+                <label>Presets:</label>
+                <div class="btn-group">
+                    <button class="preset" onclick="loadPreset('pass')">Valid Code (PASS)</button>
+                    <button class="preset" onclick="loadPreset('review')">Missing Docs (REVIEW)</button>
+                    <button class="preset" onclick="loadPreset('fail_security')">Dangerous Code (FAIL)</button>
+                    <button class="preset" onclick="loadPreset('fail_dup')">Redundant Logic (FAIL)</button>
+                </div>
+
+                <label>Commit Message</label>
+                <input type="text" id="commit_msg" value="feat: add discount calculation logic">
+
+                <label>Changed Code (Python)</label>
+                <textarea id="code_input" rows="8"></textarea>
+
+                <label>Accompanying Test Code (Python)</label>
+                <textarea id="test_input" rows="5"></textarea>
+
+                <div style="display: flex; gap: 12px;">
+                    <div style="flex: 1;">
+                        <label>Reported Coverage (%)</label>
+                        <input type="number" id="coverage_input" value="85" min="0" max="100">
+                    </div>
+                    <div style="flex: 1;">
+                        <label>Commit History (TDD test-first)</label>
+                        <input type="text" id="history_input" value="test: add unit test, feat: implement function">
+                    </div>
+                </div>
+
+                <button onclick="runEvaluation()" style="width: 100%;">Evaluate Pull Request Gate</button>
+            </div>
+
+            <!-- Right: Gate Decision & Feedback -->
+            <div class="card">
+                <div class="card-title">
+                    <span>Merge Gate Evaluation Result</span>
+                    <span id="decision_badge" class="badge badge-PASS">READY</span>
+                </div>
+
+                <div class="metrics-bar">
+                    <div class="metric-box">
+                        <div class="metric-val" id="metric_coverage">-</div>
+                        <div class="metric-lbl">Test Coverage</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-val" id="metric_docs">-</div>
+                        <div class="metric-lbl">Doc Coverage</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-val" id="metric_duplicates">-</div>
+                        <div class="metric-lbl">Duplicates Flagged</div>
+                    </div>
+                </div>
+
+                <div id="gate_summary" style="font-weight: 600; margin-bottom: 12px; color: #fff;">
+                    Submit a pull request change set to evaluate.
+                </div>
+
+                <label>Policy & Engine Findings</label>
+                <div id="findings_list" style="max-height: 250px; overflow-y: auto;">
+                    <div style="color: var(--text-muted); font-size: 0.85rem;">No findings yet.</div>
+                </div>
+
+                <div class="remediation-box">
+                    <strong>Actionable Remediation Feedback:</strong>
+                    <ul id="remediations" style="padding-left: 20px; margin-top: 6px;">
+                        <li>Awaiting analysis...</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const PRESETS = {
+            pass: {
+                msg: "feat: add secure token verification with tests",
+                code: 'def verify_token(token: str) -> bool:\n    """Verifies token validity."""\n    return len(token) > 10',
+                test: 'def test_verify_token():\n    assert verify_token("abcdef123456") == True',
+                cov: 90,
+                hist: "test: add token test, feat: implement verify_token"
+            },
+            review: {
+                msg: "feat: add user status helper",
+                code: 'def get_user_status(points: int):\n    if points > 100:\n        return "VIP"\n    return "Standard"',
+                test: 'def test_get_user_status():\n    assert get_user_status(150) == "VIP"',
+                cov: 85,
+                hist: "test: add test, feat: implement"
+            },
+            fail_security: {
+                msg: "feat: add dynamic expression evaluation",
+                code: 'def run_calculation(user_formula: str):\n    # Dangerous eval!\n    return eval(user_formula)',
+                test: 'def test_run_calculation():\n    pass',
+                cov: 40,
+                hist: "feat: quick formula run"
+            },
+            fail_dup: {
+                msg: "feat: re-implement discount helper",
+                code: 'def calculate_discount(price: float, discount_rate: float) -> float:\n    """Calculate discount."""\n    return price * (1.0 - discount_rate)',
+                test: 'def test_calculate_discount():\n    pass',
+                cov: 85,
+                hist: "test: add test, feat: add discount"
+            }
+        };
+
+        function loadPreset(name) {
+            const p = PRESETS[name];
+            document.getElementById('commit_msg').value = p.msg;
+            document.getElementById('code_input').value = p.code;
+            document.getElementById('test_input').value = p.test;
+            document.getElementById('coverage_input').value = p.cov;
+            document.getElementById('history_input').value = p.hist;
+        }
+
+        async function runEvaluation() {
+            const payload = {
+                repo_name: "sample-repo",
+                pr_id: "PR-" + Math.floor(Math.random() * 900 + 100),
+                commit_message: document.getElementById('commit_msg').value,
+                changed_files: [{ filename: "src/feature.py", content: document.getElementById('code_input').value }],
+                test_files: [{ filename: "tests/test_feature.py", content: document.getElementById('test_input').value }],
+                coverage_pct: parseFloat(document.getElementById('coverage_input').value) || 0,
+                commit_history: document.getElementById('history_input').value.split(',').map(s => s.trim())
+            };
+
+            const res = await fetch('/api/evaluate', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            renderReport(data);
+        }
+
+        function renderReport(report) {
+            const badge = document.getElementById('decision_badge');
+            badge.className = 'badge badge-' + report.decision;
+            badge.innerText = report.decision;
+
+            document.getElementById('gate_summary').innerText = report.summary;
+            document.getElementById('metric_coverage').innerText = (report.test_metrics.coverage_pct ?? '0') + '%';
+            document.getElementById('metric_docs').innerText = (report.doc_metrics.doc_coverage_pct ?? '0') + '%';
+            document.getElementById('metric_duplicates').innerText = report.duplicate_metrics.duplicate_count ?? '0';
+
+            const findingsDiv = document.getElementById('findings_list');
+            if (report.findings.length === 0) {
+                findingsDiv.innerHTML = '<div style="color: var(--pass);">No violations or warnings detected. Clean code!</div>';
+            } else {
+                findingsDiv.innerHTML = report.findings.map(f => `
+                    <div class="finding-item finding-${f.severity}">
+                        <div class="finding-header">
+                            <span>[${f.module}] ${f.file}${f.line ? ':' + f.line : ''}</span>
+                            <span>${f.severity}</span>
+                        </div>
+                        <div>${f.message}</div>
+                        ${f.suggestion ? `<div class="suggestion">Suggestion: ${f.suggestion}</div>` : ''}
+                    </div>
+                `).join('');
+            }
+
+            const remList = document.getElementById('remediations');
+            remList.innerHTML = report.remediation_steps.map(s => `<li>${s}</li>`).join('');
+        }
+
+        window.onload = () => loadPreset('pass');
+    </script>
+</body>
+</html>

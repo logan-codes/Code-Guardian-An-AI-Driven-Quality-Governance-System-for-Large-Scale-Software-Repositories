@@ -1,0 +1,88 @@
+{
+  "commits_log": [
+    {
+      "commit_hash": "mrg-666bb97",
+      "pr_id": "PR-821",
+      "branch": "feat/order-pricing",
+      "author": "developer-1",
+      "message": "feat: add calculate order total with tests",
+      "files_changed": [
+        "src/core/orders.py",
+        "tests/test_orders.py"
+      ],
+      "timestamp": "2026-11-17T04:54:16.530511+00:00"
+    },
+    {
+      "commit_hash": "mrg-a93a83b",
+      "pr_id": "PR-947",
+      "branch": "feat/order-pricing",
+      "author": "developer-1",
+      "message": "feat: add calculate order total with tests",
+      "files_changed": [
+        "src/core/orders.py",
+        "tests/test_orders.py"
+      ],
+      "timestamp": "2026-11-17T04:53:55.842405+00:00"
+    },
+    {
+      "commit_hash": "mrg-d7c7d2d",
+      "pr_id": "PR-237",
+      "branch": "feat/order-pricing",
+      "author": "developer-1",
+      "message": "feat: add calculate order total with tests",
+      "files_changed": [
+        "src/core/orders.py",
+        "tests/test_orders.py"
+      ],
+      "timestamp": "2026-11-16T21:44:10.049848+00:00"
+    },
+    {
+      "commit_hash": "mrg-f98ce1a",
+      "pr_id": "PR-TEST-MERGE",
+      "branch": "main",
+      "author": "tester",
+      "message": "feat: test merge into dummy repo",
+      "files_changed": [
+        "src/services/metrics.py"
+      ],
+      "timestamp": "2026-11-16T21:35:42.989597+00:00"
+    },
+    {
+      "commit_hash": "mrg-8e83a5f",
+      "pr_id": "PR-TEST-MERGE",
+      "branch": "main",
+      "author": "tester",
+      "message": "feat: test merge into dummy repo",
+      "files_changed": [
+        "src/services/metrics.py"
+      ],
+      "timestamp": "2026-11-16T21:30:56.410153+00:00"
+    },
+    {
+      "commit_hash": "mrg-57272e5",
+      "pr_id": "PR-TEST-MERGE",
+      "branch": "main",
+      "author": "tester",
+      "message": "feat: test merge into dummy repo",
+      "files_changed": [
+        "src/services/metrics.py"
+      ],
+      "timestamp": "2026-11-16T21:28:30.404116Z"
+    },
+    {
+      "commit_hash": "c0de001",
+      "branch": "main",
+      "author": "system",
+      "message": "Initial repository setup with core pricing, auth, and formatting modules",
+      "files_changed": [
+        "src/core/pricing.py",
+        "src/security/auth.py",
+        "src/utils/formatting.py",
+        "tests/test_pricing.py",
+        "tests/test_auth.py",
+        "README.md"
+      ],
+      "timestamp": "2026-11-16T12:00:00Z"
+    }
+  ]
+}
