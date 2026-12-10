@@ -85,8 +85,10 @@ class AIOrchestrator:
         # 7. Actionable Remediation Feedback
         remediation_steps = []
         for finding in all_findings:
-            if finding.suggestion and finding.suggestion not in remediation_steps:
-                remediation_steps.append(f"[{finding.module}] {finding.suggestion}")
+            if finding.suggestion:
+                step = f"[{finding.module}] {finding.suggestion}"
+                if step not in remediation_steps:
+                    remediation_steps.append(step)
 
         if not remediation_steps:
             remediation_steps.append("No remediations required. Code satisfies all governance rules.")
@@ -108,9 +110,6 @@ class AIOrchestrator:
         # Record in Project Context Store for audit & historical tracking
         self.store.record_report(report)
 
-        # If passed or reviewed, optionally index the newly verified functions into context store
-        if decision == GateDecision.PASS:
-            for func in parsed_functions:
-                self.store.add_to_index(func)
-
+        # Functions enter the code index only when the PR is merged (repo re-sync in /api/repo/merge),
+        # so evaluating an unmerged PR never makes it a "duplicate" of itself.
         return report

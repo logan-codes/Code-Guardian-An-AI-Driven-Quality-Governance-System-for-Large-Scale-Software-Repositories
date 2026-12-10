@@ -3,6 +3,10 @@ import json
 import httpx
 from typing import Optional, Dict, Any, List
 
+# Google's rolling alias for the current Flash model (gemini-1.5-flash was retired in 2025).
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+
 class AIService:
     """
     AI Integration Service for CodeGuardian (Paper Section III-C & IV-C).
@@ -42,7 +46,7 @@ class AIService:
             return f"Groq LPU ({groq_model})"
         gemini_key = self._get_gemini_key()
         if gemini_key:
-            return "Google Gemini API (1.5 Flash)"
+            return f"Google Gemini API ({GEMINI_MODEL})"
         if self.openai_api_key:
             return "OpenAI API"
         return "Heuristic / Offline AI Engine (Configure Groq or Gemini in Policy & Settings to activate live LLM)"
@@ -52,12 +56,12 @@ class AIService:
         if not api_key:
             return {"ok": False, "message": "Gemini API key cannot be empty"}
         try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key.strip()}"
+            url = GEMINI_URL.format(model=GEMINI_MODEL, key=api_key.strip())
             payload = {"contents": [{"parts": [{"text": "Respond with 'ok'"}]}]}
             with httpx.Client(timeout=10.0) as client:
                 resp = client.post(url, json=payload)
                 if resp.status_code == 200:
-                    return {"ok": True, "message": "Successfully connected to Google Gemini (gemini-1.5-flash)!"}
+                    return {"ok": True, "message": f"Successfully connected to Google Gemini ({GEMINI_MODEL})!"}
                 else:
                     err_msg = resp.text
                     try:
@@ -241,7 +245,7 @@ class AIService:
         gemini_key = self._get_gemini_key()
         if gemini_key:
             try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={gemini_key}"
+                url = GEMINI_URL.format(model=GEMINI_MODEL, key=gemini_key)
                 payload = {"contents": [{"parts": [{"text": prompt}]}]}
                 with httpx.Client(timeout=10.0) as client:
                     resp = client.post(url, json=payload)

@@ -1,158 +1,205 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getReports, getPolicy } from '../api'
-import { Badge, Card, PageTitle, Spinner, Empty } from '../components/ui'
+import {
+  Badge, Card, PageTitle, Empty, ErrorState, StatCard, Meter, Btn, Skeleton, PageSkeleton, clickable,
+} from '../components/ui'
+import { DonutChart, LineChart, BarChart } from '../components/charts'
+import Icon from '../components/icons'
 
-function StatCard({ label, value, sub, color = 'var(--info)' }) {
-  return (
-    <Card style={{ flex: 1, minWidth: 140 }}>
-      <div style={{ fontSize: 28, fontWeight: 700, color }}>{value}</div>
-      <div style={{ fontWeight: 600, marginTop: 4 }}>{label}</div>
-      {sub && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{sub}</div>}
-    </Card>
-  )
+const TREND_WINDOW = 12
+
+function shortLabel(prId) {
+  return prId.length > 9 ? `${prId.slice(0, 8)}…` : prId
 }
 
 export default function Dashboard() {
   const [reports, setReports] = useState(null)
   const [policy, setPolicy] = useState(null)
+  const [error, setError] = useState(null)
   const navigate = useNavigate()
 
-  useEffect(() => {
-    getReports().then(setReports)
-    getPolicy().then(setPolicy)
-  }, [])
+  function load() {
+    setError(null)
+    getReports().then(setReports).catch(e => setError(e.message))
+    getPolicy().then(setPolicy).catch(() => setPolicy(false))
+  }
 
-  if (!reports) return <Spinner />
+  useEffect(load, [])
+
+  if (error) return <ErrorState message={error} onRetry={load} />
+  if (!reports) return <PageSkeleton stats={4} rows={6} />
+
+  const minCoverage = policy?.min_coverage_pct ?? 80
+  const aiEngine = policy?.groq_api_key ? 'Groq LPU' : policy?.gemini_api_key ? 'Google Gemini' : 'Heuristic Mode'
 
   const pass = reports.filter(r => r.decision === 'PASS').length
   const review = reports.filter(r => r.decision === 'REVIEW').length
   const fail = reports.filter(r => r.decision === 'FAIL').length
+  const passRate = reports.length ? Math.round((pass / reports.length) * 100) : 0
   const recent = reports.slice(0, 6)
+
+  // Reports arrive newest-first; charts read left-to-right chronologically.
+  const trend = [...reports].reverse().slice(-TREND_WINDOW)
+  const coveragePoints = trend
+    .filter(r => r.test_metrics?.coverage_pct != null)
+    .map(r => ({ label: shortLabel(r.pr_id), value: r.test_metrics.coverage_pct }))
+  const findingPoints = trend.map(r => ({
+    label: shortLabel(r.pr_id),
+    value: r.findings?.length ?? 0,
+    color: r.decision === 'FAIL' ? 'var(--fail)' : r.decision === 'REVIEW' ? 'var(--review)' : 'var(--pass)',
+  }))
+
+  const segments = [
+    { label: 'Passed', value: pass, color: 'var(--pass)' },
+    { label: 'Needs review', value: review, color: 'var(--review)' },
+    { label: 'Blocked', value: fail, color: 'var(--fail)' },
+  ]
 
   return (
     <div>
-      <PageTitle sub="Real-time overview of your repository's quality governance posture.">
+      <PageTitle
+        sub="Real-time overview of your repository's quality governance posture."
+        actions={<Btn icon="plus" onClick={() => navigate('/submit')}>Submit PR</Btn>}
+      >
         Dashboard
       </PageTitle>
 
-      {/* Stats */}
-      <div style={{ display: 'flex', gap: 16, marginBottom: 24, flexWrap: 'wrap' }}>
-        <StatCard label="Total Evaluations" value={reports.length} sub="All time" color="var(--info)" />
-        <StatCard label="Passed" value={pass} sub="Merge allowed" color="var(--pass)" />
-        <StatCard label="Needs Review" value={review} sub="Advisory warnings" color="var(--review)" />
-        <StatCard label="Blocked" value={fail} sub="Policy violations" color="var(--fail)" />
+      <div className="stat-grid">
+        <StatCard label="Total Evaluations" value={reports.length} icon="activity" color="var(--accent)"
+          sub={<><Icon name="trendUp" size={13} /> {passRate}% pass rate</>} />
+        <StatCard label="Passed" value={pass} icon="checkCircle" color="var(--pass)" sub="Merge allowed" />
+        <StatCard label="Needs Review" value={review} icon="eye" color="var(--review)" sub="Advisory warnings" />
+        <StatCard label="Blocked" value={fail} icon="xCircle" color="var(--fail)" sub="Policy violations" />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 20 }}>
-        {/* Recent PRs */}
-        <Card>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <div style={{ fontWeight: 600 }}>Recent Evaluations</div>
-            <button
-              onClick={() => navigate('/status')}
-              style={{ fontSize: 12, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 500 }}
-            >
-              View All →
-            </button>
-          </div>
-
-          {recent.length === 0 ? (
-            <Empty message="No evaluations yet. Submit a PR to get started." />
+      {/* Charts */}
+      <div className="grid-main" style={{ marginBottom: 20, alignItems: 'stretch' }}>
+        <Card title="Coverage trend" icon="trendUp" sub={`Last ${coveragePoints.length} evaluations vs. policy minimum`}>
+          {coveragePoints.length === 0 ? (
+            <Empty icon="testTube" message="Coverage data will appear after your first evaluation." />
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  <th style={{ textAlign: 'left', padding: '0 0 10px 0', fontWeight: 500 }}>PR ID</th>
-                  <th style={{ textAlign: 'left', padding: '0 0 10px 0', fontWeight: 500 }}>Author</th>
-                  <th style={{ textAlign: 'left', padding: '0 0 10px 0', fontWeight: 500 }}>Repo</th>
-                  <th style={{ textAlign: 'left', padding: '0 0 10px 0', fontWeight: 500 }}>Coverage</th>
-                  <th style={{ textAlign: 'left', padding: '0 0 10px 0', fontWeight: 500 }}>Findings</th>
-                  <th style={{ textAlign: 'left', padding: '0 0 10px 0', fontWeight: 500 }}>Gate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.map(r => (
-                  <tr
-                    key={r.pr_id}
-                    onClick={() => navigate(`/status/${encodeURIComponent(r.pr_id)}`)}
-                    style={{ cursor: 'pointer', borderTop: '1px solid var(--border)' }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-2)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                  >
-                    <td style={{ padding: '10px 0', fontFamily: 'JetBrains Mono, monospace', fontSize: 12 }}>{r.pr_id}</td>
-                    <td style={{ padding: '10px 0', fontSize: 13 }}>{r.author}</td>
-                    <td style={{ padding: '10px 0', fontSize: 13, color: 'var(--text-muted)' }}>{r.repo_name}</td>
-                    <td style={{ padding: '10px 0', fontSize: 13 }}>
-                      <span style={{ color: r.test_metrics?.coverage_pct >= (policy?.min_coverage_pct || 80) ? 'var(--pass)' : 'var(--fail)' }}>
-                        {r.test_metrics?.coverage_pct ?? '—'}%
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px 0', fontSize: 13 }}>
-                      <span style={{ color: r.findings?.length > 0 ? 'var(--review)' : 'var(--pass)' }}>
-                        {r.findings?.length ?? 0}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px 0' }}><Badge decision={r.decision} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <LineChart points={coveragePoints} threshold={minCoverage} unit="%" color="var(--accent)" />
           )}
         </Card>
 
-        {/* Policy Snapshot */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <Card>
-            <div style={{ fontWeight: 600, marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Policy & Settings</span>
-              <button
-                onClick={() => navigate('/policy')}
-                style={{ fontSize: 11, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer' }}
-              >Configure →</button>
+        <Card title="Gate decisions" icon="shield" sub="All-time distribution">
+          <div className="row" style={{ gap: 20, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <DonutChart segments={segments} centerValue={`${passRate}%`} centerLabel="pass rate" size={150} />
+            <div className="chart-legend" style={{ flex: 1, minWidth: 130 }}>
+              {segments.map(s => (
+                <div key={s.label} className="legend-item">
+                  <span className="legend-swatch" style={{ background: s.color }} />
+                  <span className="muted">{s.label}</span>
+                  <span className="legend-value">{s.value}</span>
+                </div>
+              ))}
             </div>
-            {policy ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {[
-                  {
-                    label: 'AI Engine',
-                    value: policy.groq_api_key ? 'Groq LPU' : 'Heuristic Mode',
-                    color: policy.groq_api_key ? 'var(--pass)' : 'var(--review)'
-                  },
-                  { label: 'Min Coverage', value: `${policy.min_coverage_pct}%` },
-                  { label: 'TDD Enforcement', value: policy.enforce_tdd ? 'Enabled' : 'Disabled', color: policy.enforce_tdd ? 'var(--pass)' : 'var(--text-muted)' },
-                  { label: 'Require Docstrings', value: policy.require_docstrings ? 'Enabled' : 'Disabled', color: policy.require_docstrings ? 'var(--pass)' : 'var(--text-muted)' },
-                  { label: 'Block on Security', value: policy.block_on_security_issues ? 'Enabled' : 'Disabled', color: policy.block_on_security_issues ? 'var(--fail)' : 'var(--text-muted)' },
-                  { label: 'Dup. Threshold', value: `${Math.round(policy.duplicate_similarity_threshold * 100)}%` },
-                ].map(item => (
-                  <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <span style={{ color: 'var(--text-muted)' }}>{item.label}</span>
-                    <span style={{ fontWeight: 600, color: item.color || 'var(--info)' }}>{item.value}</span>
-                  </div>
-                ))}
+          </div>
+        </Card>
+      </div>
+
+      <div className="grid-main">
+        <div className="stack" style={{ gap: 20 }}>
+          <Card style={{ padding: 0, overflow: 'hidden' }}>
+            <div className="card-head" style={{ padding: '18px 20px 0' }}>
+              <div className="card-title"><Icon name="pullRequest" size={16} />Recent evaluations</div>
+              <Btn variant="link" size="sm" onClick={() => navigate('/status')}>
+                View all <Icon name="arrowRight" size={14} />
+              </Btn>
+            </div>
+
+            {recent.length === 0 ? (
+              <Empty icon="pullRequest" message="No evaluations yet. Submit a PR to get started."
+                action={<Btn icon="plus" onClick={() => navigate('/submit')}>Submit your first PR</Btn>} />
+            ) : (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>PR</th><th>Author</th><th>Repo</th><th>Coverage</th><th>Findings</th><th>Gate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recent.map((r, i) => {
+                      const cov = r.test_metrics?.coverage_pct
+                      const ok = (cov ?? 0) >= (r.test_metrics?.min_required_coverage ?? minCoverage)
+                      return (
+                        <tr key={`${r.pr_id}-${i}`} {...clickable(() => navigate(`/status/${encodeURIComponent(r.pr_id)}`))}>
+                          <td className="mono" style={{ fontWeight: 600 }}>{r.pr_id}</td>
+                          <td>{r.author}</td>
+                          <td className="muted">{r.repo_name}</td>
+                          <td><Meter value={cov} color={ok ? 'var(--pass)' : 'var(--fail)'} /></td>
+                          <td>
+                            <span className={`chip ${r.findings?.length > 0 ? 'chip-warn' : 'chip-on'}`}>
+                              {r.findings?.length ?? 0}
+                            </span>
+                          </td>
+                          <td><Badge decision={r.decision} /></td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
               </div>
-            ) : <Spinner />}
+            )}
           </Card>
 
-          <Card style={{ background: 'var(--accent-bg)', borderColor: 'rgba(59,130,246,0.3)' }}>
-            <div style={{ fontWeight: 600, marginBottom: 8, fontSize: 13 }}>Quick Actions</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {findingPoints.length > 0 && (
+            <Card title="Findings per evaluation" icon="alert" sub="Bar colour shows the gate decision">
+              <BarChart points={findingPoints} height={180} />
+            </Card>
+          )}
+        </div>
+
+        <div className="stack">
+          <Card
+            title="Active policy" icon="sliders"
+            action={<Btn variant="link" size="sm" onClick={() => navigate('/policy')}>Configure</Btn>}
+          >
+            {policy ? (
+              <div>
+                <div className="kv-row">
+                  <span>AI engine</span>
+                  <span className={`chip ${aiEngine !== 'Heuristic Mode' ? 'chip-on' : 'chip-warn'}`}>{aiEngine}</span>
+                </div>
+                <div className="kv-row"><span>Min coverage</span><span>{policy.min_coverage_pct}%</span></div>
+                {[
+                  ['TDD enforcement', policy.enforce_tdd, 'chip-on'],
+                  ['Require docstrings', policy.require_docstrings, 'chip-on'],
+                  ['Block on security', policy.block_on_security_issues, 'chip-danger'],
+                ].map(([label, on, cls]) => (
+                  <div key={label} className="kv-row">
+                    <span>{label}</span>
+                    <span className={`chip ${on ? cls : ''}`}>{on ? 'Enabled' : 'Off'}</span>
+                  </div>
+                ))}
+                <div className="kv-row">
+                  <span>Duplicate threshold</span>
+                  <span>{Math.round(policy.duplicate_similarity_threshold * 100)}%</span>
+                </div>
+              </div>
+            ) : policy === false ? (
+              <div className="muted" style={{ fontSize: 12.5 }}>Policy unavailable.</div>
+            ) : (
+              <div className="stack" style={{ gap: 12 }}>
+                {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={14} />)}
+              </div>
+            )}
+          </Card>
+
+          <Card accent title="Quick actions" icon="zap">
+            <div className="stack" style={{ gap: 8 }}>
               {[
-                { label: '→ Submit New PR', to: '/submit' },
-                { label: '→ Browse Docs', to: '/docs' },
-                { label: '→ Repo Context', to: '/context' },
+                { label: 'Submit new PR', to: '/submit', icon: 'pullRequest' },
+                { label: 'Browse generated docs', to: '/docs', icon: 'fileText' },
+                { label: 'Explore repo context', to: '/context', icon: 'database' },
               ].map(a => (
-                <button
-                  key={a.to}
-                  onClick={() => navigate(a.to)}
-                  style={{
-                    textAlign: 'left', background: 'none', border: 'none',
-                    color: 'var(--accent)', fontSize: 13, fontWeight: 500,
-                    cursor: 'pointer', padding: 0
-                  }}
-                >
+                <Btn key={a.to} variant="ghost" icon={a.icon} onClick={() => navigate(a.to)}
+                  style={{ justifyContent: 'flex-start' }}>
                   {a.label}
-                </button>
+                  <Icon name="arrowRight" size={14} style={{ marginLeft: 'auto', opacity: 0.6 }} />
+                </Btn>
               ))}
             </div>
           </Card>

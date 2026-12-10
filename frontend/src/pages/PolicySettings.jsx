@@ -1,62 +1,76 @@
 import { useEffect, useState } from 'react'
 import { getPolicy, updatePolicy, testGroq, fetchGroqModels, testGemini } from '../api'
-import { Card, PageTitle, Spinner, Btn, Tag } from '../components/ui'
+import { Card, PageTitle, Btn, ErrorState, Alert, PageSkeleton } from '../components/ui'
+import { useToast } from '../components/Toast'
+import Icon from '../components/icons'
 
 function ToggleRow({ label, desc, value, onChange }) {
   return (
-    <div style={{
-      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      padding: '16px 0', borderBottom: '1px solid var(--border)'
-    }}>
+    <div className="setting-row">
       <div>
-        <div style={{ fontWeight: 500, fontSize: 14 }}>{label}</div>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{desc}</div>
+        <div className="setting-label">{label}</div>
+        <div className="setting-desc">{desc}</div>
       </div>
-      <div
+      <button
+        type="button"
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
+        className={`switch${value ? ' on' : ''}`}
         onClick={() => onChange(!value)}
-        style={{
-          width: 44, height: 24, borderRadius: 12, cursor: 'pointer',
-          background: value ? 'var(--accent)' : 'var(--border)',
-          position: 'relative', flexShrink: 0,
-          transition: 'background 0.2s'
-        }}
-      >
-        <div style={{
-          width: 18, height: 18, borderRadius: '50%', background: '#fff',
-          position: 'absolute', top: 3,
-          left: value ? 23 : 3,
-          transition: 'left 0.2s',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.3)'
-        }} />
-      </div>
+      />
     </div>
   )
 }
 
 function SliderRow({ label, desc, value, onChange, min, max, step = 1, format }) {
+  const fill = ((value - min) / (max - min)) * 100
   return (
-    <div style={{ padding: '16px 0', borderBottom: '1px solid var(--border)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+    <div className="setting-row" style={{ display: 'block' }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, marginBottom: 14 }}>
         <div>
-          <div style={{ fontWeight: 500, fontSize: 14 }}>{label}</div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{desc}</div>
+          <div className="setting-label">{label}</div>
+          <div className="setting-desc">{desc}</div>
         </div>
-        <div style={{ fontWeight: 700, fontSize: 18, color: 'var(--info)', minWidth: 60, textAlign: 'right' }}>
+        <div style={{ fontWeight: 700, fontSize: 22, letterSpacing: '-0.02em', color: 'var(--accent-text)', minWidth: 64, textAlign: 'right' }}>
           {format ? format(value) : value}
         </div>
       </div>
       <input
         type="range" min={min} max={max} step={step} value={value}
         onChange={e => onChange(parseFloat(e.target.value))}
-        style={{
-          width: '100%', accentColor: 'var(--accent)',
-          background: 'transparent', height: 4, cursor: 'pointer'
-        }}
+        aria-label={label}
+        style={{ '--fill': `${fill}%` }}
       />
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--text-dim)', marginTop: 4 }}>
+      <div className="row dim" style={{ justifyContent: 'space-between', fontSize: 11, marginTop: 6 }}>
         <span>{format ? format(min) : min}</span>
         <span>{format ? format(max) : max}</span>
       </div>
+    </div>
+  )
+}
+
+function KeyField({ label, placeholder, value, onChange, show, onToggleShow, hint }) {
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+        <label className="field-label">{label}</label>
+        <Btn variant="link" size="sm" icon={show ? 'lock' : 'eye'} onClick={onToggleShow}>
+          {show ? 'Hide key' : 'Show key'}
+        </Btn>
+      </div>
+      <div className="input-icon">
+        <Icon name="key" size={16} />
+        <input
+          type={show ? 'text' : 'password'}
+          placeholder={placeholder}
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          style={{ fontFamily: 'var(--mono)', fontSize: 13 }}
+          aria-label={label}
+        />
+      </div>
+      <div className="dim" style={{ fontSize: 11.5, marginTop: 6 }}>{hint}</div>
     </div>
   )
 }
@@ -70,7 +84,6 @@ const DEFAULT_GROQ_MODELS = [
 
 export default function PolicySettings() {
   const [policy, setPolicy] = useState(null)
-  const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [showGroqKey, setShowGroqKey] = useState(false)
   const [showGeminiKey, setShowGeminiKey] = useState(false)
@@ -82,8 +95,15 @@ export default function PolicySettings() {
   const [customModel, setCustomModel] = useState(false)
   const [availableModels, setAvailableModels] = useState(DEFAULT_GROQ_MODELS)
   const [discoveredModels, setDiscoveredModels] = useState([])
+  const [loadError, setLoadError] = useState(null)
+  const [saveError, setSaveError] = useState(null)
+  const [dirty, setDirty] = useState(false)
+  const toast = useToast()
 
-  useEffect(() => {
+  useEffect(loadPolicy, [])
+
+  function loadPolicy() {
+    setLoadError(null)
     getPolicy().then(p => {
       const activeModel = p.groq_model || 'llama-3.1-8b-instant'
       setPolicy({
@@ -95,13 +115,13 @@ export default function PolicySettings() {
       if (!DEFAULT_GROQ_MODELS.some(m => m.id === activeModel)) {
         setCustomModel(true)
       }
-    })
-  }, [])
+    }).catch(e => setLoadError(e.message))
+  }
 
   function set(key) {
     return val => {
       setPolicy(p => ({ ...p, [key]: val }))
-      setSaved(false)
+      setDirty(true)
       if (key === 'groq_api_key' || key === 'groq_model') setGroqStatus(null)
       if (key === 'gemini_api_key') setGeminiStatus(null)
     }
@@ -176,16 +196,52 @@ export default function PolicySettings() {
 
   async function handleSave() {
     setSaving(true)
-    await updatePolicy(policy)
-    setSaving(false)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 3000)
+    setSaveError(null)
+    try {
+      await updatePolicy(policy)
+      setDirty(false)
+      toast.success('Policy & settings saved. They apply to the next evaluation.')
+    } catch (e) {
+      setSaveError(e.message)
+      toast.error(e.message, { title: 'Could not save policy' })
+    } finally {
+      setSaving(false)
+    }
   }
 
-  if (!policy) return <Spinner />
+  function handleResetThresholds() {
+    // Resets governance thresholds only; API keys and model choice are kept.
+    setPolicy(p => ({
+      ...p,
+      min_coverage_pct: 80,
+      enforce_tdd: true,
+      require_docstrings: true,
+      block_on_security_issues: true,
+      duplicate_similarity_threshold: 0.70
+    }))
+    setDirty(true)
+    toast.info('Thresholds reset to defaults. Click Save to apply.')
+  }
+
+  if (loadError) return <ErrorState message={loadError} onRetry={loadPolicy} />
+  if (!policy) return <PageSkeleton stats={0} rows={8} />
 
   const hasGroq = Boolean(policy.groq_api_key && policy.groq_api_key.trim())
   const hasGemini = Boolean(policy.gemini_api_key && policy.gemini_api_key.trim())
+
+  const summary = [
+    {
+      label: 'AI provider',
+      value: hasGroq ? 'Groq LPU' : hasGemini ? 'Google Gemini' : 'Heuristic',
+      chip: (hasGroq || hasGemini) ? 'chip-on' : 'chip-warn'
+    },
+    { label: 'Active model', value: hasGroq ? (policy.groq_model || 'llama-3.1-8b-instant') : hasGemini ? 'Gemini Flash (latest)' : 'Offline' },
+    { label: 'Min coverage', value: `${policy.min_coverage_pct}%` },
+    { label: 'TDD enforcement', value: policy.enforce_tdd ? 'Enabled' : 'Off', chip: policy.enforce_tdd ? 'chip-on' : '' },
+    { label: 'Require docstrings', value: policy.require_docstrings ? 'Enabled' : 'Off', chip: policy.require_docstrings ? 'chip-on' : '' },
+    { label: 'Security block', value: policy.block_on_security_issues ? 'Enabled' : 'Off', chip: policy.block_on_security_issues ? 'chip-danger' : '' },
+    { label: 'Dup. threshold', value: `${Math.round(policy.duplicate_similarity_threshold * 100)}%` },
+  ]
 
   return (
     <div>
@@ -193,71 +249,38 @@ export default function PolicySettings() {
         Policy & Settings
       </PageTitle>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 20, alignItems: 'start' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <div className="grid-main">
+        <div className="stack" style={{ gap: 20 }}>
 
-          {/* AI & Groq API Configuration */}
-          <Card style={{ borderColor: 'rgba(59,130,246,0.4)', background: 'linear-gradient(180deg, rgba(30,41,59,1) 0%, rgba(15,23,42,1) 100%)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>⚡ Groq AI Engine (LPU Inference)</span>
-              </div>
-              <Tag color={hasGroq ? 'var(--pass)' : 'var(--review)'}>
-                {hasGroq ? 'Live LLM Configured' : 'Offline Heuristic Mode'}
-              </Tag>
-            </div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }}>
-              Enter your <strong>Groq API Key</strong> to run automated code reviews, docstring generation, and remediation suggestions.
-            </div>
+          {/* Groq */}
+          <Card
+            accent
+            title="Groq AI engine"
+            icon="zap"
+            sub="LPU inference for code review, docstring generation and remediation suggestions."
+            action={<span className={`chip ${hasGroq ? 'chip-on' : 'chip-warn'}`}>{hasGroq ? 'Live LLM configured' : 'Offline heuristic mode'}</span>}
+          >
+            <KeyField
+              label="Groq API key"
+              placeholder="gsk_..."
+              value={policy.groq_api_key || ''}
+              onChange={set('groq_api_key')}
+              show={showGroqKey}
+              onToggleShow={() => setShowGroqKey(!showGroqKey)}
+              hint={<>Free key at <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-text)', textDecoration: 'underline' }}>console.groq.com/keys</a>.</>}
+            />
 
-            {/* Groq API Key input */}
             <div style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
-                  Groq API Key
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowGroqKey(!showGroqKey)}
-                  style={{ background: 'none', border: 'none', color: 'var(--accent)', fontSize: 11, cursor: 'pointer', fontWeight: 500 }}
-                >
-                  {showGroqKey ? 'Hide Key' : 'Show Key'}
-                </button>
-              </div>
-              <input
-                type={showGroqKey ? 'text' : 'password'}
-                placeholder="gsk_..."
-                value={policy.groq_api_key || ''}
-                onChange={e => set('groq_api_key')(e.target.value)}
-                style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 13 }}
-              />
-              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
-                Free key at <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>console.groq.com/keys</a>.
-              </div>
-            </div>
-
-            {/* Groq Model Selector */}
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
-                  Groq Model ID
-                </label>
-                <div style={{ display: 'flex', gap: 12 }}>
-                  <button
-                    type="button"
-                    onClick={handleFetchAvailableModels}
-                    disabled={fetchingModels || !policy.groq_api_key}
-                    style={{ background: 'none', border: 'none', color: 'var(--accent)', fontSize: 11, cursor: 'pointer', fontWeight: 600 }}
-                  >
-                    {fetchingModels ? 'Checking...' : '🔄 Discover Models From My Key'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCustomModel(!customModel)}
-                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: 11, cursor: 'pointer' }}
-                  >
-                    {customModel ? 'Use Dropdown' : 'Type Custom ID'}
-                  </button>
+              <div className="row wrap" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                <label className="field-label">Groq model ID</label>
+                <div className="row" style={{ gap: 4 }}>
+                  <Btn variant="link" size="sm" icon="refresh" loading={fetchingModels}
+                    onClick={handleFetchAvailableModels} disabled={!policy.groq_api_key}>
+                    {fetchingModels ? 'Checking…' : 'Discover models'}
+                  </Btn>
+                  <Btn variant="link" size="sm" onClick={() => setCustomModel(!customModel)}>
+                    {customModel ? 'Use dropdown' : 'Type custom ID'}
+                  </Btn>
                 </div>
               </div>
 
@@ -267,13 +290,14 @@ export default function PolicySettings() {
                   placeholder="e.g. llama-3.1-8b-instant, openai/gpt-oss-20b..."
                   value={policy.groq_model || ''}
                   onChange={e => set('groq_model')(e.target.value)}
-                  style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 13 }}
+                  style={{ fontFamily: 'var(--mono)', fontSize: 13 }}
+                  aria-label="Groq model ID"
                 />
               ) : (
                 <select
                   value={policy.groq_model || 'llama-3.1-8b-instant'}
                   onChange={e => set('groq_model')(e.target.value)}
-                  style={{ cursor: 'pointer' }}
+                  aria-label="Groq model"
                 >
                   {availableModels.map(m => (
                     <option key={m.id} value={m.id}>{m.label}</option>
@@ -281,29 +305,19 @@ export default function PolicySettings() {
                 </select>
               )}
 
-              {/* Discovered models clickable pills */}
               {discoveredModels.length > 0 && (
-                <div style={{ marginTop: 10 }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
-                    Discovered Accessible Models (click to choose):
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div style={{ marginTop: 12 }}>
+                  <div className="dim" style={{ fontSize: 11.5, marginBottom: 6 }}>Discovered models (click to choose):</div>
+                  <div className="row wrap" style={{ gap: 6 }}>
                     {discoveredModels.map(m => (
                       <button
                         key={m}
                         type="button"
-                        onClick={() => { set('groq_model')(m); setCustomModel(false); }}
-                        style={{
-                          fontSize: 11,
-                          padding: '3px 8px',
-                          borderRadius: 4,
-                          cursor: 'pointer',
-                          fontFamily: 'JetBrains Mono, monospace',
-                          background: policy.groq_model === m ? 'var(--accent)' : 'var(--surface-2)',
-                          color: policy.groq_model === m ? '#fff' : 'var(--text-muted)',
-                          border: '1px solid var(--border)'
-                        }}
+                        onClick={() => { set('groq_model')(m); setCustomModel(false) }}
+                        className={`chip mono ${policy.groq_model === m ? 'chip-accent' : ''}`}
+                        style={{ cursor: 'pointer' }}
                       >
+                        {policy.groq_model === m && <Icon name="check" size={12} />}
                         {m}
                       </button>
                     ))}
@@ -312,108 +326,45 @@ export default function PolicySettings() {
               )}
             </div>
 
-            {/* Test Connection Button & Output */}
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <Btn
-                variant="ghost"
-                onClick={handleTestGroq}
-                disabled={testingGroq || !policy.groq_api_key}
-                style={{ padding: '8px 16px', fontSize: 12 }}
-              >
-                {testingGroq ? 'Testing Groq...' : '🔌 Test Groq Connection'}
-              </Btn>
-
-              {groqStatus && (
-                <div style={{
-                  fontSize: 12,
-                  padding: '8px 12px',
-                  borderRadius: 6,
-                  maxWidth: '100%',
-                  wordBreak: 'break-word',
-                  background: groqStatus.ok ? 'var(--pass-bg)' : 'var(--fail-bg)',
-                  color: groqStatus.ok ? 'var(--pass)' : 'var(--fail)',
-                  border: `1px solid ${groqStatus.ok ? 'var(--pass)' : 'var(--fail)'}`
-                }}>
-                  {groqStatus.ok ? '✅ ' : '❌ '} {groqStatus.message}
-                </div>
-              )}
+            <div className="stack" style={{ gap: 10 }}>
+              <div>
+                <Btn variant="ghost" icon="plug" loading={testingGroq} onClick={handleTestGroq} disabled={!policy.groq_api_key}>
+                  {testingGroq ? 'Testing Groq…' : 'Test Groq connection'}
+                </Btn>
+              </div>
+              {groqStatus && <Alert tone={groqStatus.ok ? 'pass' : 'fail'}>{groqStatus.message}</Alert>}
             </div>
           </Card>
 
-          {/* Alternative Provider: Google Gemini API */}
-          <Card style={{ borderColor: 'rgba(16,185,129,0.3)', background: 'var(--surface)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <div style={{ fontWeight: 700, fontSize: 15, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span>✨ Alternative: Google Gemini API (Free Tier)</span>
+          {/* Gemini */}
+          <Card
+            title="Google Gemini (fallback)"
+            icon="sparkles"
+            sub="Free-tier backup provider if Groq is model-restricted or rate-limited. Uses the latest Gemini Flash model."
+            action={<span className={`chip ${hasGemini ? 'chip-on' : ''}`}>{hasGemini ? 'Configured' : 'Optional'}</span>}
+          >
+            <KeyField
+              label="Gemini API key"
+              placeholder="AIzaSy..."
+              value={policy.gemini_api_key || ''}
+              onChange={set('gemini_api_key')}
+              show={showGeminiKey}
+              onToggleShow={() => setShowGeminiKey(!showGeminiKey)}
+              hint={<>Instant free key at <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-text)', textDecoration: 'underline' }}>aistudio.google.com/app/apikey</a>.</>}
+            />
+            <div className="stack" style={{ gap: 10 }}>
+              <div>
+                <Btn variant="ghost" icon="plug" loading={testingGemini} onClick={handleTestGemini} disabled={!policy.gemini_api_key}>
+                  {testingGemini ? 'Testing Gemini…' : 'Test Gemini connection'}
+                </Btn>
               </div>
-              <Tag color={hasGemini ? 'var(--pass)' : 'var(--text-muted)'}>
-                {hasGemini ? 'Configured' : 'Optional Backup'}
-              </Tag>
-            </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 14 }}>
-              If your Groq key is model-restricted or hitting rate limits, you can provide a free <strong>Google Gemini API Key</strong> (Gemini 1.5 Flash). Gemini provides high free limits (15 RPM / 1M TPM) with zero model restrictions.
-            </div>
-
-            <div style={{ marginBottom: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <label style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 600 }}>
-                  Gemini API Key
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowGeminiKey(!showGeminiKey)}
-                  style={{ background: 'none', border: 'none', color: 'var(--accent)', fontSize: 11, cursor: 'pointer', fontWeight: 500 }}
-                >
-                  {showGeminiKey ? 'Hide Key' : 'Show Key'}
-                </button>
-              </div>
-              <input
-                type={showGeminiKey ? 'text' : 'password'}
-                placeholder="AIzaSy..."
-                value={policy.gemini_api_key || ''}
-                onChange={e => set('gemini_api_key')(e.target.value)}
-                style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 13 }}
-              />
-              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
-                Instant free key at <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>aistudio.google.com/app/apikey</a>.
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <Btn
-                variant="ghost"
-                onClick={handleTestGemini}
-                disabled={testingGemini || !policy.gemini_api_key}
-                style={{ padding: '8px 16px', fontSize: 12 }}
-              >
-                {testingGemini ? 'Testing Gemini...' : '🔌 Test Gemini Connection'}
-              </Btn>
-
-              {geminiStatus && (
-                <div style={{
-                  fontSize: 12,
-                  padding: '8px 12px',
-                  borderRadius: 6,
-                  maxWidth: '100%',
-                  wordBreak: 'break-word',
-                  background: geminiStatus.ok ? 'var(--pass-bg)' : 'var(--fail-bg)',
-                  color: geminiStatus.ok ? 'var(--pass)' : 'var(--fail)',
-                  border: `1px solid ${geminiStatus.ok ? 'var(--pass)' : 'var(--fail)'}`
-                }}>
-                  {geminiStatus.ok ? '✅ ' : '❌ '} {geminiStatus.message}
-                </div>
-              )}
+              {geminiStatus && <Alert tone={geminiStatus.ok ? 'pass' : 'fail'}>{geminiStatus.message}</Alert>}
             </div>
           </Card>
 
-          {/* Test & Coverage Policy */}
-          <Card>
-            <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 15 }}>Test & Coverage Policy</div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
-              Configure thresholds for test-driven development and coverage requirements.
-            </div>
+          <Card title="Test & coverage policy" icon="testTube" sub="Thresholds for test-driven development and coverage requirements.">
             <SliderRow
-              label="Minimum Test Coverage"
+              label="Minimum test coverage"
               desc="PRs with coverage below this threshold are blocked from merging."
               value={policy.min_coverage_pct}
               onChange={set('min_coverage_pct')}
@@ -421,49 +372,34 @@ export default function PolicySettings() {
               format={v => `${v}%`}
             />
             <ToggleRow
-              label="Enforce TDD Pattern"
+              label="Enforce TDD pattern"
               desc="Require that commit history shows a test-first commit before feature implementation."
               value={policy.enforce_tdd}
               onChange={set('enforce_tdd')}
             />
           </Card>
 
-          {/* Documentation Policy */}
-          <Card>
-            <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 15 }}>Documentation Policy</div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
-              Control how docstring and API documentation requirements are enforced.
-            </div>
+          <Card title="Documentation policy" icon="fileText" sub="How docstring and API documentation requirements are enforced.">
             <ToggleRow
-              label="Require Docstrings"
+              label="Require docstrings"
               desc="Flag functions missing docstrings. Auto-generated drafts are always provided by AI."
               value={policy.require_docstrings}
               onChange={set('require_docstrings')}
             />
           </Card>
 
-          {/* Security Policy */}
-          <Card>
-            <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 15 }}>Security Policy</div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
-              Manage behavior for security-critical findings from the AI Code Review Engine.
-            </div>
+          <Card title="Security policy" icon="lock" sub="Behaviour for security-critical findings from the AI Code Review Engine.">
             <ToggleRow
-              label="Block Merge on Security Issues"
+              label="Block merge on security issues"
               desc="Treat security violations (eval, exec, hardcoded secrets) as FAIL-level errors that block merging."
               value={policy.block_on_security_issues}
               onChange={set('block_on_security_issues')}
             />
           </Card>
 
-          {/* Duplicate & Reuse Detection */}
-          <Card>
-            <div style={{ fontWeight: 600, marginBottom: 4, fontSize: 15 }}>Duplicate & Reuse Detection</div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
-              Configure sensitivity of the AST-based similarity detection engine.
-            </div>
+          <Card title="Duplicate & reuse detection" icon="layers" sub="Sensitivity of the AST-based similarity detection engine.">
             <SliderRow
-              label="Duplicate Similarity Threshold"
+              label="Duplicate similarity threshold"
               desc="Functions with structural similarity above this percentage are flagged as redundant reimplementations."
               value={policy.duplicate_similarity_threshold}
               onChange={set('duplicate_similarity_threshold')}
@@ -473,68 +409,31 @@ export default function PolicySettings() {
           </Card>
         </div>
 
-        {/* Summary sidebar */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <Card>
-            <div style={{ fontWeight: 600, marginBottom: 14 }}>Active Configuration Summary</div>
-            {[
-              {
-                label: 'AI Provider',
-                value: hasGroq ? 'Groq LPU' : hasGemini ? 'Google Gemini' : 'Heuristic',
-                color: (hasGroq || hasGemini) ? 'var(--pass)' : 'var(--review)'
-              },
-              { label: 'Active Model', value: hasGroq ? (policy.groq_model || 'llama-3.1-8b-instant') : hasGemini ? 'gemini-1.5-flash' : 'Offline', color: 'var(--info)' },
-              { label: 'Min Coverage', value: `${policy.min_coverage_pct}%`, color: 'var(--info)' },
-              { label: 'TDD Enforcement', value: policy.enforce_tdd ? 'Enabled' : 'Off', color: policy.enforce_tdd ? 'var(--pass)' : 'var(--text-muted)' },
-              { label: 'Require Docstrings', value: policy.require_docstrings ? 'Enabled' : 'Off', color: policy.require_docstrings ? 'var(--pass)' : 'var(--text-muted)' },
-              { label: 'Security Block', value: policy.block_on_security_issues ? 'Enabled' : 'Off', color: policy.block_on_security_issues ? 'var(--fail)' : 'var(--text-muted)' },
-              { label: 'Dup. Threshold', value: `${Math.round(policy.duplicate_similarity_threshold * 100)}%`, color: 'var(--review)' },
-            ].map(item => (
-              <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
-                <span style={{ color: 'var(--text-muted)' }}>{item.label}</span>
-                <span style={{ fontWeight: 700, color: item.color, maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'right' }}>
-                  {item.value}
-                </span>
+        {/* Summary sidebar (sticky on wide screens) */}
+        <div className="stack" style={{ position: 'sticky', top: 0 }}>
+          <Card title="Active configuration" icon="sliders">
+            {summary.map(item => (
+              <div key={item.label} className="kv-row">
+                <span>{item.label}</span>
+                {item.chip !== undefined
+                  ? <span className={`chip ${item.chip}`}>{item.value}</span>
+                  : <span style={{ maxWidth: 150 }} className="truncate" title={item.value}>{item.value}</span>}
               </div>
             ))}
           </Card>
 
-          <Card style={{ background: 'var(--accent-bg)', borderColor: 'rgba(59,130,246,0.3)' }}>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-              Settings take effect immediately. Code Review and Documentation generation will use whichever live AI provider is configured above.
-            </div>
-          </Card>
+          <Alert tone="info">
+            Changes apply to the next evaluation after you click <strong>Save</strong>. Code review and documentation use whichever live AI provider is configured.
+          </Alert>
 
-          {saved && (
-            <div style={{ background: 'var(--pass-bg)', border: '1px solid var(--pass)', borderRadius: 8, padding: '10px 14px', fontSize: 13, color: 'var(--pass)', fontWeight: 500 }}>
-              ✅ Policy & Settings saved successfully.
-            </div>
-          )}
+          {dirty && !saving && <Alert tone="review">You have unsaved changes.</Alert>}
+          {saveError && <Alert tone="fail">Could not save: {saveError}</Alert>}
 
-          <Btn onClick={handleSave} disabled={saving} style={{ width: '100%', padding: 12, fontSize: 14 }}>
-            {saving ? 'Saving...' : 'Save Policy & Settings'}
+          <Btn size="lg" icon="save" loading={saving} onClick={handleSave} className="btn-block">
+            {saving ? 'Saving…' : 'Save policy & settings'}
           </Btn>
-
-          <Btn
-            variant="ghost"
-            onClick={() => {
-              setPolicy({
-                min_coverage_pct: 80,
-                enforce_tdd: true,
-                require_docstrings: true,
-                block_on_security_issues: true,
-                duplicate_similarity_threshold: 0.70,
-                groq_api_key: '',
-                groq_model: 'llama-3.1-8b-instant',
-                gemini_api_key: ''
-              });
-              setSaved(false);
-              setGroqStatus(null);
-              setGeminiStatus(null);
-            }}
-            style={{ width: '100%' }}
-          >
-            Reset to Defaults
+          <Btn variant="ghost" icon="refresh" onClick={handleResetThresholds} className="btn-block">
+            Reset policy thresholds
           </Btn>
         </div>
       </div>

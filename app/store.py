@@ -42,6 +42,8 @@ class ProjectContextStore:
         self.indexed_codebase.append(func)
 
     def record_report(self, report: QualityReport):
+        # Re-evaluating the same PR replaces its previous report (newest first).
+        self.reports_history = [r for r in self.reports_history if r.pr_id != report.pr_id]
         self.reports_history.insert(0, report)
 
     def get_reports(self) -> List[QualityReport]:

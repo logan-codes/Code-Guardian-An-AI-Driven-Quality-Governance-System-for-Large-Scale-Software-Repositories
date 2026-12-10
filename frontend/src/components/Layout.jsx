@@ -1,129 +1,133 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { healthCheck } from '../api'
+import Icon from './icons'
+import { useTheme, usePersistentFlag } from '../theme'
 
 const NAV = [
-  { to: '/dashboard', icon: '⬛', label: 'Dashboard' },
-  { to: '/submit', icon: '＋', label: 'Submit PR' },
-  { to: '/status', icon: '⬡', label: 'Merge Gate Status' },
-  { to: '/docs', icon: '📄', label: 'Generated Docs' },
-  { to: '/context', icon: '📦', label: 'Repo Context' },
-  { to: '/policy', icon: '⚙', label: 'Policy & Settings' },
+  { section: 'Overview' },
+  { to: '/dashboard', icon: 'dashboard', label: 'Dashboard' },
+  { to: '/status', icon: 'shield', label: 'Merge Gate Status' },
+  { section: 'Workflow' },
+  { to: '/submit', icon: 'pullRequest', label: 'Submit PR' },
+  { to: '/docs', icon: 'fileText', label: 'Generated Docs' },
+  { to: '/context', icon: 'database', label: 'Repo Context' },
+  { section: 'Configure' },
+  { to: '/policy', icon: 'sliders', label: 'Policy & Settings' },
 ]
+
+function pageName(pathname) {
+  if (pathname.startsWith('/status/')) return 'PR Evaluation'
+  return NAV.find(n => n.to && pathname.startsWith(n.to))?.label ?? 'CodeGuardian'
+}
 
 export default function Layout() {
   const [health, setHealth] = useState(null)
+  const [collapsed, setCollapsed] = usePersistentFlag('cg-sidebar-collapsed', false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const { theme, toggle } = useTheme()
+  const { pathname } = useLocation()
 
   useEffect(() => {
-    healthCheck().then(setHealth).catch(() => setHealth({ status: 'offline' }))
+    const check = () => healthCheck().then(setHealth).catch(() => setHealth({ status: 'offline' }))
+    check()
+    const id = setInterval(check, 15000)
+    return () => clearInterval(id)
   }, [])
 
+  // Close the mobile drawer on navigation and on Escape.
+  useEffect(() => { setMobileOpen(false) }, [pathname])
+  useEffect(() => {
+    if (!mobileOpen) return
+    const onKey = e => { if (e.key === 'Escape') setMobileOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mobileOpen])
+
+  const online = health?.status === 'ok'
+  const provider = health?.ai_provider
+  const heuristic = provider?.includes('Heuristic')
+
   return (
-    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      {/* Sidebar */}
-      <aside style={{
-        width: 220,
-        flexShrink: 0,
-        background: 'var(--surface)',
-        borderRight: '1px solid var(--border)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden'
-      }}>
-        {/* Logo */}
-        <div style={{ padding: '20px 16px 16px', borderBottom: '1px solid var(--border)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{
-              width: 28, height: 28,
-              background: 'var(--accent)',
-              borderRadius: 6,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 14, fontWeight: 700, color: '#fff'
-            }}>CG</div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 14, lineHeight: 1 }}>CodeGuardian</div>
-              <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>Quality Gate v1.0</div>
-            </div>
+    <div className="app-shell">
+      <div className={`sidebar-backdrop${mobileOpen ? ' show' : ''}`} onClick={() => setMobileOpen(false)} />
+
+      <aside className={`sidebar${collapsed ? ' collapsed' : ''}${mobileOpen ? ' mobile-open' : ''}`} aria-label="Main navigation">
+        <div className="sidebar-brand">
+          <div className="brand-mark"><Icon name="shield" size={18} strokeWidth={2.4} /></div>
+          <div className="brand-text">
+            <div className="brand-name">CodeGuardian</div>
+            <div className="brand-sub">AI Quality Gate · v1.0</div>
           </div>
         </div>
 
-        {/* Nav */}
-        <nav style={{ flex: 1, padding: '8px 8px', overflowY: 'auto' }}>
-          {NAV.map(n => (
+        <nav className="sidebar-nav">
+          {NAV.map((n, i) => n.section ? (
+            <div key={`s${i}`} className="nav-section">{n.section}</div>
+          ) : (
             <NavLink
               key={n.to}
               to={n.to}
-              style={({ isActive }) => ({
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '8px 10px',
-                borderRadius: 6,
-                marginBottom: 2,
-                fontSize: 13,
-                fontWeight: isActive ? 600 : 400,
-                color: isActive ? 'var(--text)' : 'var(--text-muted)',
-                background: isActive ? 'var(--surface-2)' : 'transparent',
-                transition: 'all 0.15s',
-              })}
+              title={collapsed ? n.label : undefined}
+              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
             >
-              <span style={{ fontSize: 14, width: 18, textAlign: 'center' }}>{n.icon}</span>
-              {n.label}
+              <Icon name={n.icon} size={18} />
+              <span className="nav-label">{n.label}</span>
             </NavLink>
           ))}
         </nav>
 
-        {/* Status Footer */}
-        <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{
-              width: 7, height: 7, borderRadius: '50%',
-              background: health?.status === 'ok' ? 'var(--pass)' : 'var(--fail)',
-              boxShadow: health?.status === 'ok' ? '0 0 6px var(--pass)' : '0 0 6px var(--fail)'
-            }} />
-            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              {health?.status === 'ok' ? 'API Online' : 'API Offline'}
-            </span>
-          </div>
-          {health?.ai_provider && (
-            <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 4, lineHeight: 1.3 }}>
-              {health.ai_provider.includes('Heuristic') ? '⚡ Heuristic Engine' : `🤖 ${health.ai_provider}`}
-            </div>
-          )}
+        <div className="sidebar-foot">
+          <div className="sidebar-foot-text">IEEE Research PoC — AI-Driven Quality Governance for Large-Scale Repositories</div>
+          <button
+            className="collapse-btn"
+            onClick={() => setCollapsed(c => !c)}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={16} />
+            <span className="nav-label">Collapse</span>
+          </button>
         </div>
       </aside>
 
-      {/* Main */}
-      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        {/* Topbar */}
-        <div style={{
-          height: 52,
-          borderBottom: '1px solid var(--border)',
-          display: 'flex',
-          alignItems: 'center',
-          padding: '0 24px',
-          gap: 12,
-          flexShrink: 0,
-          background: 'var(--surface)',
-        }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            IEEE Research PoC — AI-Driven Quality Governance System for Large-Scale Software Repositories
-          </span>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{
-              width: 30, height: 30,
-              borderRadius: '50%',
-              background: 'var(--accent)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 700, fontSize: 12, color: '#fff'
-            }}>U</div>
-            <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Dev User</span>
+      <main className="main">
+        <header className="topbar">
+          <button className="icon-btn menu-btn" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
+            <Icon name="menu" size={18} />
+          </button>
+          <div>
+            <div className="topbar-crumb">CodeGuardian / {pageName(pathname)}</div>
+            <div className="topbar-title">{pageName(pathname)}</div>
           </div>
-        </div>
 
-        {/* Page Content */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: 24 }}>
-          <Outlet />
+          <div className="topbar-right">
+            {provider && (
+              <span className={`chip ${heuristic ? 'chip-warn' : 'chip-accent'} hide-sm`} title={provider}>
+                <Icon name={heuristic ? 'zap' : 'sparkles'} size={13} />
+                {heuristic ? 'Heuristic Engine' : provider}
+              </span>
+            )}
+            <span className="status-pill" title="Backend API health (checked every 15s)">
+              <span className={`status-dot${health === null ? '' : online ? ' ok' : ' down'}`} />
+              <span className="hide-sm">{health === null ? 'Connecting…' : online ? 'API Online' : 'API Offline'}</span>
+            </span>
+            <button
+              className="icon-btn"
+              onClick={toggle}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
+            </button>
+            <div className="avatar" title="Developer">DV</div>
+          </div>
+        </header>
+
+        <div className="content">
+          <div className="content-inner fade-in" key={pathname}>
+            <Outlet />
+          </div>
         </div>
       </main>
     </div>
